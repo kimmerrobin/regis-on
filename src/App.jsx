@@ -24,6 +24,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
   const [companyProfile, setCompanyProfile] = useState(null);
   const [employees, setEmployees] = useState([]);
+  const [employeesLoaded, setEmployeesLoaded] = useState(false);
   const [rawTrainings, setRawTrainings] = useState([]);
   const [attendances, setAttendances] = useState([]);
   const [syncError, setSyncError] = useState('');
@@ -57,6 +58,7 @@ export default function App() {
       if (!currentUser) {
         setCompanyProfile(null);
         setEmployees([]);
+        setEmployeesLoaded(false);
         setRawTrainings([]);
         setAttendances([]);
         setSyncError('');
@@ -114,6 +116,7 @@ export default function App() {
           .map((d) => ({ id: d.id, ...d.data() }))
           .sort((a, b) => (b.registeredAt || '').localeCompare(a.registeredAt || ''));
         setEmployees(list);
+        setEmployeesLoaded(true);
         setSyncError('');
       },
       (err) => {
@@ -154,6 +157,7 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      setEmployeesLoaded(false);
       unsubProfile();
       unsubEmployees();
       unsubTrainings();
@@ -161,12 +165,35 @@ export default function App() {
     };
   }, [user]);
 
+  // Limpa presenças órfãs no Firestore caso um colaborador já tenha sido excluído
+  useEffect(() => {
+    if (!user || !db || !employeesLoaded || attendances.length === 0) return;
+    const activeIds = new Set(employees.map((e) => e.id));
+    const orphans = attendances.filter((a) => !activeIds.has(a.employeeId));
+    if (orphans.length === 0) return;
+
+    Promise.allSettled(
+      orphans.map((att) => deleteDoc(doc(db, 'users', user.uid, 'attendances', att.id)))
+    ).catch(() => {});
+  }, [user, employees, employeesLoaded, attendances]);
+
   const trainings = useMemo(() => {
+    const activeEmployeeMap = new Map(employees.map((e) => [e.id, e]));
     return rawTrainings.map((trn) => ({
       ...trn,
-      attendees: attendances.filter((a) => a.trainingId === trn.id),
+      attendees: attendances
+        .filter((a) => a.trainingId === trn.id && activeEmployeeMap.has(a.employeeId))
+        .map((a) => {
+          const emp = activeEmployeeMap.get(a.employeeId);
+          return {
+            ...a,
+            name: emp.name || a.name,
+            matricula: emp.matricula || a.matricula,
+            cpf: emp.cpf || a.cpf,
+          };
+        }),
     }));
-  }, [rawTrainings, attendances]);
+  }, [rawTrainings, attendances, employees]);
 
   const handleRegisterAttendance = async (trainingId, record) => {
     if (!db || !user || !trainingId || !record?.employeeId) return;
@@ -253,7 +280,13 @@ export default function App() {
   const handleDeleteEmployee = async (empId) => {
     if (!db || !user || !empId) return;
     try {
-      await deleteDoc(doc(db, 'users', user.uid, 'employees', empId));
+      const relatedAttendances = attendances.filter((a) => a.employeeId === empId);
+      await Promise.all([
+        deleteDoc(doc(db, 'users', user.uid, 'employees', empId)),
+        ...relatedAttendances.map((att) =>
+          deleteDoc(doc(db, 'users', user.uid, 'attendances', att.id))
+        ),
+      ]);
     } catch (err) {
       console.error('Erro ao excluir colaborador:', err);
       alert('Não foi possível excluir o colaborador. Tente novamente.');
