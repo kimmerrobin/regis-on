@@ -1,0 +1,21 @@
+{
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json",
+    "location": "southamerica-east1"
+  },
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "RegisON",
+        "supportEmail": "robinkimmer95@gmail.com",
+        "authorizedRedirectUris": [
+          "https://regison-6b10c.firebaseapp.com/__/auth/handler",
+          "https://regis-on.vercel.app",
+          "http://localhost:3000"
+        ]
+      }
+    }
+  }
+}

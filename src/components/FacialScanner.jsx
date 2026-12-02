@@ -21,6 +21,18 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
 
   const currentTraining = trainings.find((t) => t.id === selectedTrainingId) || trainings[0];
   const alreadyAttended = currentTraining?.attendees || [];
+  const activeTrainingId = currentTraining?.id || '';
+
+  useEffect(() => {
+    if (trainings.length === 0) {
+      setSelectedTrainingId('');
+      return;
+    }
+    const exists = trainings.some((t) => t.id === selectedTrainingId);
+    if (!exists) {
+      setSelectedTrainingId(trainings[0].id);
+    }
+  }, [trainings, selectedTrainingId]);
 
   // Web Audio feedback
   const playSound = (isSuccess) => {
@@ -107,12 +119,12 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
     canvas.height = 400;
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, startX, startY, minDim, minDim, 0, 0, 400, 400);
-    return canvas.toDataURL('image/jpeg', 0.9);
+    return canvas.toDataURL('image/jpeg', 0.8);
   };
 
   // Perform Face Scan and Matching against database
   const handleScanFace = async () => {
-    if (scanning || !cameraActive) return;
+    if (scanning || !cameraActive || trainings.length === 0 || !activeTrainingId) return;
     setScanning(true);
     setLastResult(null);
 
@@ -169,7 +181,7 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
               capturedPhoto: livePhoto,
             };
 
-            onRegisterAttendance(selectedTrainingId, attendanceRecord);
+            onRegisterAttendance(activeTrainingId, attendanceRecord);
             setLastResult({
               type: 'SUCCESS',
               record: attendanceRecord,
@@ -237,7 +249,7 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
               capturedPhoto: livePhoto,
             };
 
-            onRegisterAttendance(selectedTrainingId, attendanceRecord);
+            onRegisterAttendance(activeTrainingId, attendanceRecord);
             setLastResult({
               type: 'SUCCESS',
               record: attendanceRecord,
@@ -261,6 +273,10 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
 
   // Fallback registration
   const handleFallbackRegister = (employee) => {
+    if (!activeTrainingId) {
+      alert('Crie uma turma primeiro antes de registrar presença.');
+      return;
+    }
     const attendanceRecord = {
       employeeId: employee.id,
       name: employee.name,
@@ -312,17 +328,23 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
               <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
                 Turma / Treinamento Ativo:
               </label>
-              <select
-                value={selectedTrainingId}
-                onChange={(e) => setSelectedTrainingId(e.target.value)}
-                className="w-full sm:w-80 bg-slate-50 border border-slate-300 text-slate-800 font-medium rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
-              >
-                {trainings.map((trn) => (
-                  <option key={trn.id} value={trn.id}>
-                    {trn.title} ({trn.attendees?.length || 0} presentes)
-                  </option>
-                ))}
-              </select>
+              {trainings.length === 0 ? (
+                <div className="w-full sm:w-80 bg-amber-50 border border-amber-300 text-amber-900 font-semibold rounded-xl px-3 py-2 text-xs">
+                  Crie uma turma primeiro para iniciar a chamada facial.
+                </div>
+              ) : (
+                <select
+                  value={selectedTrainingId}
+                  onChange={(e) => setSelectedTrainingId(e.target.value)}
+                  className="w-full sm:w-80 bg-slate-50 border border-slate-300 text-slate-800 font-medium rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+                >
+                  {trainings.map((trn) => (
+                    <option key={trn.id} value={trn.id}>
+                      {trn.title} ({trn.attendees?.length || 0} presentes)
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             {/* Mode switch */}
@@ -500,16 +522,24 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
                 </div>
 
                 <button
-                  disabled={scanning || !cameraActive}
+                  disabled={scanning || !cameraActive || trainings.length === 0}
                   onClick={handleScanFace}
                   className={`flex items-center gap-2 px-6 py-3.5 rounded-2xl font-bold text-sm transition-all shadow-xl ${
                     scanning
                       ? 'bg-amber-500 text-slate-950 animate-pulse'
+                      : trainings.length === 0 || !cameraActive
+                      ? 'bg-slate-700 text-slate-400 cursor-not-allowed'
                       : 'bg-gradient-to-r from-violet-600 via-indigo-600 to-purple-600 hover:from-violet-500 hover:to-indigo-500 text-white shadow-violet-600/30 border border-violet-400/30'
                   }`}
                 >
                   <Sparkles className="w-5 h-5" />
-                  <span>{scanning ? 'Verificando no RegisON...' : 'Escanear & Confirmar Presença'}</span>
+                  <span>
+                    {trainings.length === 0
+                      ? 'Crie uma turma primeiro'
+                      : scanning
+                      ? 'Verificando no RegisON...'
+                      : 'Escanear & Confirmar Presença'}
+                  </span>
                 </button>
               </div>
             </div>

@@ -155,7 +155,7 @@ export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmpl
     const startY = ((v.videoHeight || 400) - minDim) / 2;
 
     ctx.drawImage(v, startX, startY, minDim, minDim, 0, 0, 400, 400);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
 
     // Validação Anti-Fraude Facial Obrigatória: Rejeita teto, piso, parede ou apenas topo da cabeça
     const faceCheck = await validateFaceStructure(dataUrl);
@@ -353,15 +353,17 @@ export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmpl
       return;
     }
 
+    const now = new Date().toISOString();
     const newEmp = {
-      id: existingMatch && isUpdatingExisting ? existingMatch.id : `emp-${Date.now()}`,
+      id: existingMatch && isUpdatingExisting ? existingMatch.id : `emp_${Date.now()}`,
       name: name.trim(),
       cpf: cpf.trim() || '000.000.000-00',
       role: role.trim() || 'Colaborador',
       department: department.trim() || 'Geral',
       matricula: matricula.trim(),
       photo: photoUrl,
-      registeredAt: new Date().toISOString(),
+      registeredAt: existingMatch?.registeredAt || now,
+      updatedAt: now,
       biometricStatus: 'VALIDATED',
     };
 

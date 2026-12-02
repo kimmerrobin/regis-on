@@ -1,0 +1,240 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Multi-tenant data model strictly isolated under users/{userId}.
+    // Only the authenticated owner (request.auth.uid == userId) can access
+    // their own tenant tree.
+    //
+    // Collection: users/{userId} (Company Profile)
+    // Document ID: {userId} (must match request.auth.uid)
+    // Fields:
+    //   - uid: string (required, immutable, must equal userId)
+    //   - companyName: string (required, 1..120 chars)
+    //   - ownerName: string (required, 1..120 chars)
+    //   - email: string (required, <= 254 chars)
+    //   - role: string (optional, <= 80 chars)
+    //   - createdAt: string (required, immutable, <= 40 chars)
+    //   - updatedAt: string (required, <= 40 chars)
+    //
+    // Collection: users/{userId}/employees/{employeeId}
+    // Document ID: {employeeId}
+    // Fields:
+    //   - name: string (required, 1..120 chars)
+    //   - matricula: string (required, 1..60 chars)
+    //   - cpf: string (optional, <= 25 chars)
+    //   - role: string (optional, <= 80 chars)
+    //   - department: string (optional, <= 80 chars)
+    //   - photo: string (required, 1..400000 chars, base64 JPEG data URL)
+    //   - biometricStatus: string (optional, <= 30 chars)
+    //   - registeredAt: string (required, <= 40 chars)
+    //   - updatedAt: string (required, <= 40 chars)
+    //
+    // Collection: users/{userId}/trainings/{trainingId}
+    // Document ID: {trainingId}
+    // Fields:
+    //   - title: string (required, 1..160 chars)
+    //   - code: string (required, 1..60 chars)
+    //   - instructor: string (required, 1..120 chars)
+    //   - date: string (required, <= 20 chars)
+    //   - startTime: string (optional, <= 10 chars)
+    //   - duration: string (optional, <= 40 chars)
+    //   - location: string (optional, <= 120 chars)
+    //   - category: string (optional, <= 80 chars)
+    //   - description: string (optional, <= 500 chars)
+    //   - status: string (required, in ['em_andamento', 'concluido', 'agendado'])
+    //   - createdAt: string (required, immutable, <= 40 chars)
+    //
+    // Collection: users/{userId}/attendances/{attendanceId}
+    // Document ID: {attendanceId}
+    // Fields:
+    //   - trainingId: string (required, 1..120 chars)
+    //   - employeeId: string (required, 1..120 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - cpf: string (optional, <= 25 chars)
+    //   - matricula: string (required, 1..60 chars)
+    //   - registeredAt: string (required, <= 40 chars)
+    //   - method: string (required, <= 80 chars)
+    //   - confidence: string (required, <= 40 chars)
+    //   - capturedPhoto: string (required, 1..400000 chars)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if authenticated user owns the tenant path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if authenticated user matches the document's uid field
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    // Verify UID hasn't been tampered with on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist in the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate the resulting document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate required string field length
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate optional string field (if present, must be string within bounds)
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    // Ensure an immutable field remains unchanged on update if already present
+    function isImmutableIfPresent(field) {
+      return !(field in resource.data) ||
+        request.resource.data[field] == resource.data[field];
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidCompanyProfile(userId) {
+      return hasRequiredFields(['uid', 'companyName', 'ownerName', 'email', 'createdAt', 'updatedAt']) &&
+        hasOnlyAllowedFields(['uid', 'companyName', 'ownerName', 'email', 'role', 'createdAt', 'updatedAt']) &&
+        request.resource.data.uid is string &&
+        request.resource.data.uid == userId &&
+        validStringLength('companyName', 1, 120) &&
+        validStringLength('ownerName', 1, 120) &&
+        validStringLength('email', 0, 254) &&
+        isValidOptionalString('role', 0, 80) &&
+        validStringLength('createdAt', 0, 40) &&
+        validStringLength('updatedAt', 0, 40);
+    }
+
+    function isValidEmployee() {
+      return hasRequiredFields(['name', 'matricula', 'photo', 'registeredAt', 'updatedAt']) &&
+        hasOnlyAllowedFields(['name', 'matricula', 'cpf', 'role', 'department', 'photo', 'biometricStatus', 'registeredAt', 'updatedAt']) &&
+        validStringLength('name', 1, 120) &&
+        validStringLength('matricula', 1, 60) &&
+        isValidOptionalString('cpf', 0, 25) &&
+        isValidOptionalString('role', 0, 80) &&
+        isValidOptionalString('department', 0, 80) &&
+        validStringLength('photo', 1, 400000) &&
+        isValidOptionalString('biometricStatus', 0, 30) &&
+        validStringLength('registeredAt', 0, 40) &&
+        validStringLength('updatedAt', 0, 40);
+    }
+
+    function isValidTraining() {
+      return hasRequiredFields(['title', 'code', 'instructor', 'date', 'status', 'createdAt']) &&
+        hasOnlyAllowedFields(['title', 'code', 'instructor', 'date', 'startTime', 'duration', 'location', 'category', 'description', 'status', 'createdAt']) &&
+        validStringLength('title', 1, 160) &&
+        validStringLength('code', 1, 60) &&
+        validStringLength('instructor', 1, 120) &&
+        validStringLength('date', 0, 20) &&
+        isValidOptionalString('startTime', 0, 10) &&
+        isValidOptionalString('duration', 0, 40) &&
+        isValidOptionalString('location', 0, 120) &&
+        isValidOptionalString('category', 0, 80) &&
+        isValidOptionalString('description', 0, 500) &&
+        request.resource.data.status is string &&
+        request.resource.data.status in ['em_andamento', 'concluido', 'agendado'] &&
+        validStringLength('createdAt', 0, 40);
+    }
+
+    function isValidAttendance() {
+      return hasRequiredFields(['trainingId', 'employeeId', 'name', 'matricula', 'registeredAt', 'method', 'confidence', 'capturedPhoto']) &&
+        hasOnlyAllowedFields(['trainingId', 'employeeId', 'name', 'cpf', 'matricula', 'registeredAt', 'method', 'confidence', 'capturedPhoto']) &&
+        validStringLength('trainingId', 1, 120) &&
+        validStringLength('employeeId', 1, 120) &&
+        validStringLength('name', 1, 120) &&
+        isValidOptionalString('cpf', 0, 25) &&
+        validStringLength('matricula', 1, 60) &&
+        validStringLength('registeredAt', 0, 40) &&
+        validStringLength('method', 0, 80) &&
+        validStringLength('confidence', 0, 40) &&
+        validStringLength('capturedPhoto', 1, 400000);
+    }
+
+    // ===============================================================
+    // Tenant Rules: users/{userId}
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+        uidUnchanged() &&
+        isValidCompanyProfile(userId);
+      allow update: if isOwner(userId) &&
+        (!('uid' in resource.data) || isDocOwner()) &&
+        uidNotModified() &&
+        isImmutableIfPresent('uid') &&
+        isImmutableIfPresent('createdAt') &&
+        isValidCompanyProfile(userId);
+      allow delete: if false;
+
+      match /employees/{employeeId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidEmployee();
+        allow update: if isOwner(userId) && isValidEmployee();
+        allow delete: if isOwner(userId);
+      }
+
+      match /trainings/{trainingId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTraining();
+        allow update: if isOwner(userId) &&
+          isImmutableIfPresent('createdAt') &&
+          isValidTraining();
+        allow delete: if isOwner(userId);
+      }
+
+      match /attendances/{attendanceId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidAttendance();
+        allow update: if isOwner(userId) && isValidAttendance();
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

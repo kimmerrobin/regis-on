@@ -1,15 +1,41 @@
-import React, { useState } from 'react';
-import { Printer, Download, CheckCircle, FileCheck, Shield, Calendar, Clock, MapPin, User, Building } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Printer, CheckCircle, FileCheck, Shield, Calendar, Clock, MapPin, User, Building } from 'lucide-react';
 
-export default function AttendanceReport({ trainings }) {
+export default function AttendanceReport({ trainings, companyProfile }) {
   const [selectedTrainingId, setSelectedTrainingId] = useState(trainings[0]?.id || '');
+
+  useEffect(() => {
+    if (trainings.length === 0) {
+      setSelectedTrainingId('');
+      return;
+    }
+    const exists = trainings.some((t) => t.id === selectedTrainingId);
+    if (!exists) {
+      setSelectedTrainingId(trainings[0].id);
+    }
+  }, [trainings, selectedTrainingId]);
 
   const training = trainings.find((t) => t.id === selectedTrainingId) || trainings[0];
   const attendees = training?.attendees || [];
+  const companyName = companyProfile?.companyName;
 
   const handlePrint = () => {
     window.print();
   };
+
+  if (trainings.length === 0) {
+    return (
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        <div className="bg-white rounded-3xl p-12 text-center border border-dashed border-slate-300 shadow-xs">
+          <Clock className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+          <h2 className="text-lg font-bold text-slate-800">Nenhuma turma cadastrada ainda</h2>
+          <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+            Crie uma turma na aba Treinamentos e realize a chamada facial para emitir a Lista Oficial de Presença em PDF.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -22,7 +48,7 @@ export default function AttendanceReport({ trainings }) {
           <select
             value={selectedTrainingId}
             onChange={(e) => setSelectedTrainingId(e.target.value)}
-            className="w-full sm:w-96 bg-slate-50 border border-slate-300 font-medium text-slate-800 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="w-full sm:w-96 bg-slate-50 border border-slate-300 font-medium text-slate-800 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
           >
             {trainings.map((trn) => (
               <option key={trn.id} value={trn.id}>
@@ -51,7 +77,9 @@ export default function AttendanceReport({ trainings }) {
             <div>
               <div className="flex items-center gap-2 text-violet-700 font-black text-xs tracking-wider uppercase mb-1">
                 <Shield className="w-4 h-4 text-violet-600" />
-                <span>RegisON • Registro Digital de Treinamento</span>
+                <span>
+                  RegisON • Registro Digital de Treinamento{companyName ? ` • ${companyName}` : ''}
+                </span>
               </div>
               <h1 className="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">
                 LISTA OFICIAL DE PRESENÇA • BIOMETRIA FACIAL
@@ -59,7 +87,6 @@ export default function AttendanceReport({ trainings }) {
               <p className="text-xs text-slate-500 mt-1 font-medium">
                 Sua presença registrada em segundos • Conforme diretrizes das Normas Regulamentadoras (MTE / eSocial) e LGPD
               </p>
-
             </div>
 
             <div className="text-right border-l-2 border-slate-200 pl-4">
@@ -174,7 +201,6 @@ export default function AttendanceReport({ trainings }) {
                   </tr>
                 ))
               )}
-
             </tbody>
           </table>
         </div>
@@ -191,13 +217,15 @@ export default function AttendanceReport({ trainings }) {
               <p className="text-[11px] text-slate-500">Instrutor Responsável / Especialista</p>
             </div>
             <div className="border-t border-slate-400 pt-3">
-              <p className="font-bold text-xs text-slate-900">Coordenação de Segurança do Trabalho / RH</p>
+              <p className="font-bold text-xs text-slate-900">
+                {companyName || 'Coordenação de Segurança do Trabalho / RH'}
+              </p>
               <p className="text-[11px] text-slate-500">Responsável Legal da Empresa</p>
             </div>
           </div>
 
           <div className="mt-8 text-center text-[10px] text-slate-400 font-mono">
-            Documento emitido digitalmente via PresençaBio em {new Date().toLocaleDateString('pt-BR')} às{' '}
+            Documento emitido digitalmente via RegisON em {new Date().toLocaleDateString('pt-BR')} às{' '}
             {new Date().toLocaleTimeString('pt-BR')} • Autenticação Criptográfica SHA-256
           </div>
         </div>
