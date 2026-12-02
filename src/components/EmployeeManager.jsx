@@ -126,11 +126,12 @@ export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmpl
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
       }
+      const isPortrait = typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: 'user',
-          width: { ideal: 640 },
-          height: { ideal: 480 },
+          width: { ideal: isPortrait ? 480 : 640 },
+          height: { ideal: isPortrait ? 640 : 480 },
         },
         audio: false,
       });
@@ -538,80 +539,78 @@ export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmpl
 
                 {isUsingCam ? (
                   <div>
-                    <div className="relative aspect-square max-w-[280px] mx-auto bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border-2 border-violet-800/40">
+                    <div className="relative aspect-[3/4] max-w-[260px] mx-auto bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border-2 border-violet-800/40">
                       <video
                         ref={videoRef}
                         autoPlay
                         playsInline
                         muted
-                        className="w-full h-full object-cover mirror scale-x-[-1]"
+                        className="w-full h-full object-cover scale-x-[-1]"
                       />
 
-                      {/* HUD Biométrico Interativo (Círculo de Retículo e Progresso) */}
+                      {/* HUD Biométrico Limpo (Rosto 100% visível sem texto em cima) */}
                       <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-between p-3">
                         {/* Top Step Pill */}
-                        <div className="flex items-center gap-1.5 bg-black/70 backdrop-blur-md px-3 py-1 rounded-full border border-violet-500/40 text-[11px] font-bold text-violet-300">
-                          {bioStep === 'IDLE' && <span>Câmera Pronta • Enquadre seu rosto</span>}
-                          {bioStep === 'CENTER' && <span>Etapa 1/3 • Enquadramento</span>}
-                          {bioStep === 'DISTANCE' && <span>Etapa 2/3 • Distância Ideal</span>}
+                        <div className="flex items-center gap-1.5 bg-black/65 backdrop-blur-md px-3 py-1 rounded-full border border-violet-500/40 text-[11px] font-bold text-violet-200">
+                          {bioStep === 'IDLE' && <span>Enquadre o rosto</span>}
+                          {bioStep === 'CENTER' && <span>Etapa 1/3 • Centralizar</span>}
+                          {bioStep === 'DISTANCE' && <span>Etapa 2/3 • Distância</span>}
                           {bioStep === 'LIVENESS' && <span>Etapa 3/3 • Prova de Vida</span>}
-                          {bioStep === 'CAPTURE' && <span className="text-emerald-400">Validando Biometria...</span>}
+                          {bioStep === 'CAPTURE' && <span className="text-emerald-400">Capturando...</span>}
                         </div>
 
-                        {/* Moldura Circular com Feedback Visual */}
-                        <div className="relative w-44 h-44 flex items-center justify-center">
-                          {/* SVG Progress Ring */}
-                          <svg className="absolute inset-0 w-full h-full -rotate-90">
-                            <circle
+                        {/* Moldura Oval com Progresso Circular */}
+                        <div className="relative w-44 h-52 flex items-center justify-center">
+                          <svg className="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 176 208">
+                            <ellipse
                               cx="88"
-                              cy="88"
-                              r="80"
-                              stroke="rgba(139, 92, 246, 0.2)"
+                              cy="104"
+                              rx="78"
+                              ry="94"
+                              stroke="rgba(139, 92, 246, 0.25)"
                               strokeWidth="4"
                               fill="transparent"
                             />
-                            <circle
+                            <ellipse
                               cx="88"
-                              cy="88"
-                              r="80"
-                              stroke={isFaceCentered ? '#10b981' : '#8b5cf6'}
+                              cy="104"
+                              rx="78"
+                              ry="94"
+                              stroke={isFaceCentered && bioStep !== 'IDLE' ? '#10b981' : '#8b5cf6'}
                               strokeWidth="4"
-                              strokeDasharray={502}
-                              strokeDashoffset={502 - (502 * stepProgress) / 100}
+                              strokeDasharray={545}
+                              strokeDashoffset={545 - (545 * stepProgress) / 100}
                               strokeLinecap="round"
                               fill="transparent"
                               className="transition-all duration-300"
                             />
                           </svg>
 
-                          {/* Moldura Central */}
+                          {/* Contorno Interno */}
                           <div
-                            className={`w-36 h-44 rounded-[40px] border-2 transition-all duration-300 flex items-center justify-center ${
-                              isFaceCentered
-                                ? 'border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.4)]'
-                                : 'border-dashed border-violet-400/80 shadow-[0_0_15px_rgba(139,92,246,0.2)]'
-                            }`}
-                          >
-                            {/* Laser Scanning Line */}
-                            <div className="absolute left-6 right-6 h-0.5 bg-gradient-to-r from-transparent via-violet-400 to-transparent shadow-[0_0_8px_#a855f7] animate-pulse" />
-                          </div>
+                            className={`w-36 h-44 rounded-full border-2 transition-all duration-300 ${
+                              bioStep !== 'IDLE' && isFaceCentered
+                                ? 'border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.35)]'
+                                : 'border-dashed border-violet-400/70'
+                            } ${bioStep !== 'IDLE' ? 'animate-pulse' : ''}`}
+                          />
                         </div>
 
-                        {/* Mensagem Inferior Dinâmica */}
-                        <div className="bg-black/75 backdrop-blur-md px-3 py-1.5 rounded-xl border border-violet-500/30 text-center max-w-[90%]">
-                          <p
-                            className={`text-[11px] font-semibold transition-colors ${
-                              isFaceCentered ? 'text-emerald-300' : 'text-violet-200'
-                            }`}
-                          >
-                            {bioMessage}
-                          </p>
-                        </div>
+                        <div className="h-2" />
                       </div>
                     </div>
 
+                    {/* Mensagem dinâmica abaixo da câmera (não cobre o rosto) */}
+                    <p
+                      className={`mt-2.5 text-center text-xs font-semibold ${
+                        bioStep !== 'IDLE' && isFaceCentered ? 'text-emerald-300' : 'text-violet-200'
+                      }`}
+                    >
+                      {bioMessage}
+                    </p>
+
                     {/* Botão de Ação na Câmera */}
-                    <div className="mt-3 space-y-2">
+                    <div className="mt-2.5 space-y-2">
                       {(aiStatus === 'loading' || isAnalyzing) && (
                         <div className="flex items-center justify-center gap-2 py-1.5 px-3 bg-indigo-950/70 rounded-xl border border-indigo-500/40 text-[11px] font-semibold text-indigo-200">
                           <span className="w-2 h-2 rounded-full bg-indigo-400 animate-ping" />

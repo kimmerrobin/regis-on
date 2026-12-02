@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Camera, CheckCircle2, AlertCircle, RefreshCw, Sparkles, UserCheck, ShieldAlert, SwitchCamera, Search, UserX, UserPlus, SlidersHorizontal } from 'lucide-react';
+import { Camera, CheckCircle2, AlertCircle, RefreshCw, Sparkles, UserCheck, ShieldAlert, SwitchCamera, Search, UserX, UserPlus, ZoomIn } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
   findBestMatch,
@@ -14,6 +14,7 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
   const [selectedTrainingId, setSelectedTrainingId] = useState(trainings[0]?.id || '');
   const [cameraActive, setCameraActive] = useState(false);
   const [facingMode, setFacingMode] = useState('user');
+  const [zoomLevel, setZoomLevel] = useState(1);
   const [scanning, setScanning] = useState(false);
   const [lastResult, setLastResult] = useState(null); // { type: 'SUCCESS' | 'NOT_FOUND' | 'ALREADY_PRESENT', data: ... }
   const [errorMsg, setErrorMsg] = useState(null);
@@ -88,11 +89,12 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
       }
+      const isPortrait = typeof window !== 'undefined' && window.innerHeight > window.innerWidth;
       const stream = await navigator.mediaDevices.getUserMedia({
         video: {
           facingMode: facingMode,
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
+          width: { ideal: isPortrait ? 720 : 1280 },
+          height: { ideal: isPortrait ? 960 : 720 },
         },
         audio: false,
       });
@@ -140,13 +142,14 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
     const vW = video.videoWidth || 640;
     const vH = video.videoHeight || 480;
     const minDim = Math.min(vW, vH);
-    const startX = (vW - minDim) / 2;
-    const startY = (vH - minDim) / 2;
+    const cropDim = minDim / zoomLevel;
+    const startX = (vW - cropDim) / 2;
+    const startY = (vH - cropDim) / 2;
 
     canvas.width = 400;
     canvas.height = 400;
     const ctx = canvas.getContext('2d');
-    ctx.drawImage(video, startX, startY, minDim, minDim, 0, 0, 400, 400);
+    ctx.drawImage(video, startX, startY, cropDim, cropDim, 0, 0, 400, 400);
     return canvas.toDataURL('image/jpeg', 0.8);
   };
 
@@ -459,7 +462,7 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
           {activeTabMode === 'camera' ? (
             <div className="bg-[#120e26] rounded-3xl p-4 sm:p-6 shadow-xl border border-violet-900/50 relative overflow-hidden">
               {/* Camera Container */}
-              <div className="relative aspect-[4/3] sm:aspect-[16/10] bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border border-violet-900/40 shadow-inner">
+              <div className="relative aspect-[3/4] max-h-[460px] w-full mx-auto sm:aspect-[16/10] sm:max-h-none bg-slate-950 rounded-2xl overflow-hidden flex items-center justify-center border border-violet-900/40 shadow-inner">
                 {errorMsg ? (
                   <div className="p-6 text-center text-rose-300 max-w-sm">
                     <AlertCircle className="w-12 h-12 text-rose-500 mx-auto mb-3" />
@@ -478,14 +481,16 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
                       autoPlay
                       playsInline
                       muted
-                      className="w-full h-full object-cover mirror"
-                      style={{ transform: facingMode === 'user' ? 'scaleX(-1)' : 'none' }}
+                      className="w-full h-full object-cover transition-transform duration-200"
+                      style={{
+                        transform: `${facingMode === 'user' ? 'scaleX(-1)' : ''} scale(${zoomLevel})`.trim(),
+                      }}
                     />
 
-                    {/* Biometric HUD Overlay */}
-                    <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-4 sm:p-6">
-                      <div className="flex justify-between items-center text-[11px] font-mono tracking-wider text-violet-400 gap-2 flex-wrap">
-                        <span className="flex items-center gap-1.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full border border-violet-500/30">
+                    {/* Biometric HUD Overlay (100% livre no centro para visualizar o rosto) */}
+                    <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-3 sm:p-5">
+                      <div className="flex justify-between items-center text-[11px] font-mono tracking-wider text-violet-300 gap-2">
+                        <span className="flex items-center gap-1.5 bg-black/55 backdrop-blur-md px-2.5 py-1 rounded-full border border-violet-500/30">
                           <span
                             className={`w-2 h-2 rounded-full ${
                               aiStatus === 'ready'
@@ -496,48 +501,31 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
                             }`}
                           />
                           {aiStatus === 'loading'
-                            ? 'Carregando IA Facial...'
+                            ? 'Carregando IA...'
                             : aiStatus === 'error'
-                            ? 'Erro na IA Facial'
-                            : scanMode === 'auto'
-                            ? 'IA Neural Pronta'
-                            : 'IA Neural Pronta • Nominal'}
+                            ? 'Erro na IA'
+                            : 'IA Pronta'}
                         </span>
-                        <span className="bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full border border-slate-700 text-slate-300">
-                          {employees.length} faces no banco
+                        <span className="bg-black/55 backdrop-blur-md px-2.5 py-1 rounded-full border border-slate-700/70 text-slate-200">
+                          {employees.length} {employees.length === 1 ? 'face' : 'faces'}
                         </span>
                       </div>
 
-                      {/* Center Biometric Target Reticle */}
-                      <div className="relative self-center w-52 h-64 sm:w-60 sm:h-72 border-2 border-dashed border-violet-400/60 rounded-[45px] flex items-center justify-center shadow-[0_0_25px_rgba(139,92,246,0.25)]">
-                        <div className="absolute -top-1 -left-1 w-6 h-6 border-t-4 border-l-4 border-violet-400 rounded-tl-xl" />
-                        <div className="absolute -top-1 -right-1 w-6 h-6 border-t-4 border-r-4 border-violet-400 rounded-tr-xl" />
-                        <div className="absolute -bottom-1 -left-1 w-6 h-6 border-b-4 border-l-4 border-violet-400 rounded-bl-xl" />
-                        <div className="absolute -bottom-1 -right-1 w-6 h-6 border-b-4 border-r-4 border-violet-400 rounded-br-xl" />
+                      {/* Center Oval Reticle (totalmente transparente por dentro) */}
+                      <div
+                        className={`self-center w-48 h-64 sm:w-56 sm:h-72 rounded-full border-2 transition-all duration-300 ${
+                          scanning
+                            ? 'border-amber-400 shadow-[0_0_25px_rgba(251,191,36,0.45)] animate-pulse'
+                            : 'border-dashed border-violet-400/75 shadow-[0_0_20px_rgba(139,92,246,0.2)]'
+                        }`}
+                      />
 
-                        {/* Animated Laser Scanning Line */}
-                        <div
-                          className={`absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-violet-400 to-transparent shadow-[0_0_15px_#a855f7] transition-all duration-700 ${
-                            scanning ? 'animate-pulse' : ''
-                          }`}
-                          style={{
-                            top: scanning ? '50%' : '20%',
-                            transition: 'top 1.2s ease-in-out infinite alternate',
-                          }}
-                        />
-
-                        <div className="text-center px-4 bg-black/60 backdrop-blur-xs rounded-xl py-2 border border-violet-500/20">
-                          <p className="text-[12px] font-medium text-violet-200">
-                            {scanning
-                              ? 'Comparando biometria no banco RegisON...'
-                              : 'Posicione o rosto dentro da moldura'}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex justify-between items-center text-[11px] font-mono text-slate-400 bg-black/60 backdrop-blur-md px-3 py-1.5 rounded-xl border border-violet-900/40">
-                        <span>REGISON BIOMETRIC ENGINE</span>
-                        <span className="text-violet-400 font-bold">LGPD COMPLIANT</span>
+                      <div className="h-7 flex items-center justify-center">
+                        {scanning && (
+                          <span className="bg-black/70 backdrop-blur-md text-amber-300 text-[11px] font-semibold px-3 py-1 rounded-full border border-amber-400/40 animate-pulse">
+                            Verificando biometria...
+                          </span>
+                        )}
                       </div>
                     </div>
                   </>
@@ -560,6 +548,19 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
                     title="Recarregar Câmera"
                   >
                     <RefreshCw className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setZoomLevel((z) => (z === 1 ? 1.35 : 1))}
+                    className={`flex items-center gap-1 px-2.5 py-2.5 rounded-xl text-xs font-bold transition-all border ${
+                      zoomLevel > 1
+                        ? 'bg-violet-600 text-white border-violet-400'
+                        : 'bg-violet-950/80 hover:bg-violet-900 text-violet-200 border-violet-800/40'
+                    }`}
+                    title="Alternar zoom da câmera"
+                  >
+                    <ZoomIn className="w-4 h-4" />
+                    <span>{zoomLevel > 1 ? '1.35x' : '1x'}</span>
                   </button>
                 </div>
 
