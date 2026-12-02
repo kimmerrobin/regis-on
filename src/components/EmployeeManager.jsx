@@ -15,7 +15,13 @@ import {
   UserCheck,
   AlertTriangle,
 } from 'lucide-react';
-import { findBestMatch, validateFaceStructure } from '../utils/faceComparison';
+import {
+  findBestMatch,
+  validateFaceStructure,
+  loadFaceModels,
+  areModelsLoaded,
+  warmupEmployeeDescriptors,
+} from '../utils/faceComparison';
 
 export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmployee, onNavigateToScanner }) {
   const [showModal, setShowModal] = useState(false);
@@ -41,6 +47,28 @@ export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmpl
   const [existingMatch, setExistingMatch] = useState(null);
   const [matchScore, setMatchScore] = useState(null);
   const [isUpdatingExisting, setIsUpdatingExisting] = useState(false);
+  const [aiStatus, setAiStatus] = useState(() => (areModelsLoaded() ? 'ready' : 'loading'));
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    loadFaceModels()
+      .then(() => {
+        if (active) setAiStatus('ready');
+      })
+      .catch(() => {
+        if (active) setAiStatus('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (aiStatus === 'ready' && employees && employees.length > 0) {
+      warmupEmployeeDescriptors(employees);
+    }
+  }, [aiStatus, employees]);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -157,49 +185,54 @@ export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmpl
     ctx.drawImage(v, startX, startY, minDim, minDim, 0, 0, 400, 400);
     const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
 
-    // Validação Anti-Fraude Facial Obrigatória: Rejeita teto, piso, parede ou apenas topo da cabeça
-    const faceCheck = await validateFaceStructure(dataUrl);
-    if (!faceCheck.valid) {
-      setFaceValidationError(
-        faceCheck.reason ||
-          'Rosto não identificado no centro da moldura. Enquadre o rosto completo com olhos e nariz visíveis.'
-      );
-      setBioStep('IDLE');
-      setBioMessage('Posicione o rosto inteiro dentro da moldura circular');
-      playBiometricSound('step');
-      return;
-    }
-
+    setIsAnalyzing(true);
     setFaceValidationError(null);
-    setShutterFlash(true);
-    setTimeout(() => setShutterFlash(false), 250);
-
-    setPhotoUrl(dataUrl);
-    setBioStep('DONE');
-    playBiometricSound('success');
-    stopModalCamera();
-    setIsUsingCam(false);
-
-    // Reconhecimento anti-duplicidade: Verifica se este rosto já está cadastrado no sistema!
-    if (employees && employees.length > 0) {
-      const matchResult = await findBestMatch(dataUrl, employees, 70);
-      if (matchResult.status === 'RECOGNIZED' && matchResult.match) {
-        const found = matchResult.match;
-        setExistingMatch(found);
-        setMatchScore(matchResult.confidence);
-        setIsUpdatingExisting(true);
-
-        // Preenche automaticamente o formulário com os dados cadastrados
-        setName(found.name);
-        setCpf(found.cpf || '');
-        setRole(found.role || 'Colaborador');
-        setDepartment(found.department || 'Geral');
-        setMatricula(found.matricula);
-      } else {
-        setExistingMatch(null);
-        setMatchScore(null);
-        setIsUpdatingExisting(false);
+    try {
+      // Validação Anti-Fraude Facial Obrigatória (Rede Neural TinyFaceDetector + 68 landmarks)
+      const faceCheck = await validateFaceStructure(dataUrl);
+      if (!faceCheck.valid) {
+        setFaceValidationError(
+          faceCheck.reason ||
+            'Rosto não identificado no centro da moldura. Enquadre o rosto completo com olhos e nariz visíveis.'
+        );
+        setBioStep('IDLE');
+        setBioMessage('Posicione o rosto inteiro dentro da moldura circular');
+        playBiometricSound('step');
+        return;
       }
+
+      setShutterFlash(true);
+      setTimeout(() => setShutterFlash(false), 250);
+
+      setPhotoUrl(dataUrl);
+      setBioStep('DONE');
+      playBiometricSound('success');
+      stopModalCamera();
+      setIsUsingCam(false);
+
+      // Reconhecimento anti-duplicidade com embedding neural 128-D
+      if (employees && employees.length > 0) {
+        const matchResult = await findBestMatch(dataUrl, employees, 75);
+        if (matchResult.status === 'RECOGNIZED' && matchResult.match) {
+          const found = matchResult.match;
+          setExistingMatch(found);
+          setMatchScore(matchResult.confidence);
+          setIsUpdatingExisting(true);
+
+          // Preenche automaticamente o formulário com os dados cadastrados
+          setName(found.name);
+          setCpf(found.cpf || '');
+          setRole(found.role || 'Colaborador');
+          setDepartment(found.department || 'Geral');
+          setMatricula(found.matricula);
+        } else {
+          setExistingMatch(null);
+          setMatchScore(null);
+          setIsUpdatingExisting(false);
+        }
+      }
+    } finally {
+      setIsAnalyzing(false);
     }
   };
 
@@ -579,6 +612,15 @@ export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmpl
 
                     {/* Botão de Ação na Câmera */}
                     <div className="mt-3 space-y-2">
+                      {(aiStatus === 'loading' || isAnalyzing) && (
+                        <div className="flex items-center justify-center gap-2 py-1.5 px-3 bg-indigo-950/70 rounded-xl border border-indigo-500/40 text-[11px] font-semibold text-indigo-200">
+                          <span className="w-2 h-2 rounded-full bg-indigo-400 animate-ping" />
+                          <span>
+                            {isAnalyzing ? 'Analisando 128 pontos faciais...' : 'Carregando IA Facial...'}
+                          </span>
+                        </div>
+                      )}
+
                       {bioStep === 'IDLE' ? (
                         <button
                           type="button"
@@ -640,7 +682,7 @@ export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmpl
                             <p className="text-[11px] text-amber-200 mt-1 leading-snug">
                               Identificamos que você é o colaborador <strong>{existingMatch.name}</strong> (Matrícula: {existingMatch.matricula}).
                             </p>
-                            <div className="mt-2 flex items-center gap-2">
+                            <div className="mt-2 space-y-2">
                               <label className="flex items-center gap-1.5 text-[11px] font-bold text-amber-300 cursor-pointer">
                                 <input
                                   type="checkbox"
@@ -650,6 +692,22 @@ export default function EmployeeManager({ employees, onAddEmployee, onDeleteEmpl
                                 />
                                 <span>Atualizar foto deste colaborador</span>
                               </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setExistingMatch(null);
+                                  setMatchScore(null);
+                                  setIsUpdatingExisting(false);
+                                  setName('');
+                                  setCpf('');
+                                  setRole('');
+                                  setDepartment('');
+                                  setMatricula(`COLAB-${Math.floor(1000 + Math.random() * 9000)}`);
+                                }}
+                                className="text-[11px] font-bold text-amber-200 hover:text-white underline underline-offset-2 block"
+                              >
+                                Não é esta pessoa — cadastrar novo
+                              </button>
                             </div>
                           </div>
                         </div>

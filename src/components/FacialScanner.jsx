@@ -1,7 +1,14 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Camera, CheckCircle2, AlertCircle, RefreshCw, Sparkles, UserCheck, ShieldAlert, SwitchCamera, Search, UserX, UserPlus, SlidersHorizontal } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { findBestMatch, compareFaces, validateFaceStructure } from '../utils/faceComparison';
+import {
+  findBestMatch,
+  compareFaces,
+  validateFaceStructure,
+  loadFaceModels,
+  areModelsLoaded,
+  warmupEmployeeDescriptors,
+} from '../utils/faceComparison';
 
 export default function FacialScanner({ trainings, employees, onRegisterAttendance, onNavigateToEmployees }) {
   const [selectedTrainingId, setSelectedTrainingId] = useState(trainings[0]?.id || '');
@@ -14,6 +21,27 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
   const [targetEmployeeId, setTargetEmployeeId] = useState('');
   const [fallbackSearch, setFallbackSearch] = useState('');
   const [activeTabMode, setActiveTabMode] = useState('camera'); // 'camera' or 'fallback'
+  const [aiStatus, setAiStatus] = useState(() => (areModelsLoaded() ? 'ready' : 'loading'));
+
+  useEffect(() => {
+    let active = true;
+    loadFaceModels()
+      .then(() => {
+        if (active) setAiStatus('ready');
+      })
+      .catch(() => {
+        if (active) setAiStatus('error');
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (aiStatus === 'ready' && employees && employees.length > 0) {
+      warmupEmployeeDescriptors(employees);
+    }
+  }, [aiStatus, employees]);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -146,9 +174,9 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
       return;
     }
 
-    // Modo 1: Reconhecimento Automático (IA procura quem é no banco)
+    // Modo 1: Reconhecimento Automático (IA busca quem é no banco com embedding 128-D)
     if (scanMode === 'auto') {
-      const matchResult = await findBestMatch(livePhoto, employees, 70);
+      const matchResult = await findBestMatch(livePhoto, employees, 75);
 
       setTimeout(() => {
         if (matchResult.status === 'NO_FACE') {
@@ -227,7 +255,7 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
       const scoreFormatted = `${score.toFixed(1)}%`;
 
       setTimeout(() => {
-        if (score >= 70) {
+        if (score >= 75) {
           const isAlreadyPresent = alreadyAttended.some((a) => a.employeeId === targetEmp.id);
 
           if (isAlreadyPresent) {
@@ -456,10 +484,24 @@ export default function FacialScanner({ trainings, employees, onRegisterAttendan
 
                     {/* Biometric HUD Overlay */}
                     <div className="absolute inset-0 pointer-events-none flex flex-col justify-between p-4 sm:p-6">
-                      <div className="flex justify-between items-center text-[11px] font-mono tracking-wider text-violet-400">
+                      <div className="flex justify-between items-center text-[11px] font-mono tracking-wider text-violet-400 gap-2 flex-wrap">
                         <span className="flex items-center gap-1.5 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full border border-violet-500/30">
-                          <span className="w-2 h-2 rounded-full bg-violet-400 animate-ping" />
-                          {scanMode === 'auto' ? 'REGISON IA MATCH' : 'VALIDAÇÃO NOMINAL'}
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              aiStatus === 'ready'
+                                ? 'bg-emerald-400'
+                                : aiStatus === 'error'
+                                ? 'bg-rose-400'
+                                : 'bg-amber-400 animate-ping'
+                            }`}
+                          />
+                          {aiStatus === 'loading'
+                            ? 'Carregando IA Facial...'
+                            : aiStatus === 'error'
+                            ? 'Erro na IA Facial'
+                            : scanMode === 'auto'
+                            ? 'IA Neural Pronta'
+                            : 'IA Neural Pronta • Nominal'}
                         </span>
                         <span className="bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-full border border-slate-700 text-slate-300">
                           {employees.length} faces no banco
